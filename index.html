@@ -1,0 +1,1251 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>AnatoFlash 3D Studio — Anatomie Cardiaque &amp; Médiastinale</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="AnatoFlash" />
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js');
+    }
+  </script>
+  <style>
+    :root {
+      --bg-deep: #060911;
+      --bg-panel: rgba(13, 19, 34, 0.84);
+      --bg-card: rgba(22, 31, 52, 0.72);
+      --border: rgba(148, 163, 184, 0.16);
+      --border-active: rgba(56, 189, 248, 0.55);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-crimson: #f43f5e;
+      --accent-emerald: #10b981;
+      --accent-amber: #f59e0b;
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at 35% 45%, #111b33 0%, var(--bg-deep) 78%);
+      color: var(--text-main);
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+      user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    #labels-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      overflow: hidden;
+    }
+
+    .pin-label {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      background: rgba(10, 15, 28, 0.88);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #e2e8f0;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+      pointer-events: auto;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.15s, border-color 0.2s, background 0.2s;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    }
+
+    .pin-label:hover, .pin-label.active {
+      background: rgba(14, 116, 144, 0.92);
+      border-color: #7dd3fc;
+      color: #fff;
+      transform: translate(-50%, -50%) scale(1.06);
+      z-index: 10;
+    }
+
+    .pin-label.occluded {
+      background: rgba(245, 158, 11, 0.92);
+      border-color: #fde68a;
+      color: #0f172a;
+      font-weight: 800;
+    }
+
+    .topbar {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: 16px;
+      right: 16px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+    }
+
+    .brand, .mode-tabs, .stats-pill {
+      pointer-events: auto;
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent-crimson);
+      box-shadow: 0 0 12px var(--accent-crimson);
+      animation: pulse 0.88s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      25% { transform: scale(1.35); opacity: 0.85; }
+    }
+
+    .brand h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.2px; }
+    .brand span { font-size: 11px; color: var(--text-muted); display: block; }
+
+    .mode-tabs { display: flex; padding: 4px; gap: 4px; }
+
+    .mode-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 13px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .mode-btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      color: #7dd3fc;
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+
+    .stats-pill {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 14px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .stats-pill b { color: var(--accent); }
+
+    .controls-dock {
+      position: fixed;
+      left: 16px;
+      bottom: max(16px, env(safe-area-inset-bottom));
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      width: 245px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    .dock-title {
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-muted);
+      font-weight: 700;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--text-main);
+      padding: 4px 0;
+    }
+
+    input[type="range"] { width: 105px; accent-color: var(--accent); cursor: pointer; }
+
+    .chip-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; }
+
+    .ctrl-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 7px 8px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .ctrl-btn:hover { border-color: var(--border-active); }
+    .ctrl-btn.active {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--accent);
+      color: #7dd3fc;
+    }
+
+    .inspector {
+      position: fixed;
+      top: 74px;
+      right: 16px;
+      bottom: max(16px, env(safe-area-inset-bottom));
+      width: 375px;
+      max-width: calc(100vw - 32px);
+      z-index: 20;
+      background: var(--bg-panel);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+    }
+
+    .inspector-header {
+      padding: 15px 16px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .tag-badge {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(244, 63, 94, 0.18);
+      color: #fda4af;
+      margin-bottom: 5px;
+    }
+
+    .inspector-header h2 { font-size: 17px; font-weight: 700; line-height: 1.25; }
+    .latin-name { font-size: 12px; font-style: italic; color: var(--text-muted); margin-top: 2px; }
+
+    .inspector-body {
+      padding: 14px 16px;
+      overflow-y: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      user-select: text;
+    }
+
+    .info-block {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 10px 12px;
+    }
+
+    .info-block h3 {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--accent);
+      margin-bottom: 5px;
+    }
+
+    .info-block p { font-size: 12.8px; line-height: 1.5; color: #e2e8f0; }
+
+    .quiz-banner {
+      background: linear-gradient(135deg, rgba(14, 116, 144, 0.35), rgba(30, 41, 59, 0.85));
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 12px;
+      padding: 13px;
+    }
+
+    .quiz-prompt { font-size: 14px; font-weight: 700; color: #fff; margin: 6px 0; }
+    .quiz-feedback { font-size: 12.5px; margin-top: 8px; font-weight: 600; min-height: 18px; }
+
+    .sm2-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+
+    .sm2-btn {
+      border: none;
+      border-radius: 8px;
+      padding: 8px 4px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #fff;
+    }
+
+    .sm2-again { background: #e11d48; }
+    .sm2-hard { background: #d97706; }
+    .sm2-good { background: #0284c7; }
+    .sm2-easy { background: #059669; }
+
+    .ai-box {
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(139, 92, 246, 0.35);
+      border-radius: 12px;
+      padding: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ai-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #c4b5fd;
+    }
+
+    .ai-input-row { display: flex; gap: 6px; }
+
+    .ai-input {
+      flex: 1;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      color: #fff;
+      font-size: 12px;
+      outline: none;
+    }
+
+    .ai-send {
+      background: #7c3aed;
+      border: none;
+      border-radius: 8px;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 0 11px;
+      cursor: pointer;
+    }
+
+    .ai-response { font-size: 12.2px; line-height: 1.5; color: #ddd6fe; white-space: pre-wrap; }
+
+    .structure-list { display: flex; flex-wrap: wrap; gap: 5px; }
+
+    .struct-chip {
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 7px;
+      background: rgba(30, 41, 59, 0.8);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    .struct-chip.active {
+      border-color: var(--accent);
+      color: #fff;
+      background: rgba(56, 189, 248, 0.2);
+    }
+
+    @media (max-width: 860px) {
+      .topbar { flex-wrap: wrap; }
+      .controls-dock {
+        width: auto;
+        right: 16px;
+        bottom: auto;
+        top: 118px;
+        flex-direction: row;
+        flex-wrap: wrap;
+        padding: 8px 10px;
+      }
+      .dock-title { display: none; }
+      .inspector { top: auto; height: 44vh; width: calc(100vw - 32px); }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="labels-layer"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>AnatoFlash 3D Studio</h1>
+        <span>Cœur &amp; Gros Vaisseaux • Rendu PBR Temps Réel</span>
+      </div>
+    </div>
+
+    <nav class="mode-tabs" role="tablist">
+      <button class="mode-btn active" data-mode="explore">Atlas 3D</button>
+      <button class="mode-btn" data-mode="quiz">Identification 3D</button>
+      <button class="mode-btn" data-mode="occlusion">Occlusion SM-2</button>
+    </nav>
+
+    <div class="stats-pill">
+      <span>Maîtrisées : <b id="mastered-count">0/10</b></span>
+      <span>Série : <b id="streak-count">0</b></span>
+    </div>
+  </header>
+
+  <aside class="controls-dock">
+    <div class="dock-title">Contrôles Anatomiques 3D</div>
+    <div class="toggle-row">
+      <span>Vue Éclatée</span>
+      <input type="range" id="explode-slider" min="0" max="1" step="0.01" value="0" />
+    </div>
+    <div class="toggle-row">
+      <span>Fréquence (BPM)</span>
+      <input type="range" id="bpm-slider" min="0" max="140" step="1" value="68" />
+    </div>
+    <div class="chip-row">
+      <button class="ctrl-btn active" id="btn-labels">Étiquettes</button>
+      <button class="ctrl-btn" id="btn-xray">Rayon X</button>
+      <button class="ctrl-btn" id="btn-coronaries">Coronaires</button>
+      <button class="ctrl-btn" id="btn-reset">Recentrer</button>
+    </div>
+  </aside>
+
+  <aside class="inspector">
+    <div class="inspector-header">
+      <div>
+        <span class="tag-badge" id="struct-category">Cavité Cardiaque</span>
+        <h2 id="struct-name">Ventricule Gauche</h2>
+        <div class="latin-name" id="struct-latin">Ventriculus sinister</div>
+      </div>
+    </div>
+
+    <div class="inspector-body" id="inspector-body"></div>
+  </aside>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const WORKER_AI_URL = '';
+
+    const ANATOMY_DATA = [
+      {
+        id: 'lv',
+        name: 'Ventricule Gauche',
+        latin: 'Ventriculus sinister',
+        category: 'Cavité Cardiaque',
+        explodeDir: [-0.45, -0.35, 0.35],
+        pinOffset: [-0.65, -0.45, 0.65],
+        camPos: [-2.4, -0.4, 3.6],
+        morphology: 'Cavité conique à paroi myocardique épaisse (10–15 mm), formant l’apex du cœur et la majeure partie de la face pulmonaire gauche. Contient les muscles papillaires antérieur et postérieur reliés à la valve mitrale.',
+        vascularization: 'Artère interventriculaire antérieure (IVA) et artère circonflexe (branches de la coronaire gauche).',
+        relations: 'En arrière et à gauche du ventricule droit (séparé par le septum interventriculaire) ; répond latéralement au poumon gauche via le péricarde et le nerf phrénique gauche.',
+        clinical: 'Siège principal de l’infarctus du myocarde antérieur (occlusion de l’IVA) et de l’hypertrophie concentrique dans l’HTA ou le rétrécissement aortique.'
+      },
+      {
+        id: 'rv',
+        name: 'Ventricule Droit',
+        latin: 'Ventriculus dexter',
+        category: 'Cavité Cardiaque',
+        explodeDir: [0.45, -0.3, 0.55],
+        pinOffset: [0.55, -0.35, 0.85],
+        camPos: [2.2, -0.2, 3.8],
+        morphology: 'Cavité en croissant moulée sur le septum interventriculaire, à paroi mince (3–5 mm), occupant la majeure partie de la face sterno-costale. Se prolonge en haut par l’infundibulum pulmonaire (cône artériel).',
+        vascularization: 'Artère coronaire droite (branches marginales droites) et rameaux septaux de l’IVA.',
+        relations: 'En avant du ventricule gauche et de l’atrium gauche ; repose en bas sur le centre tendineux du diaphragme.',
+        clinical: 'Une embolie pulmonaire massive entraîne une dilatation aiguë du ventricule droit (cœur pulmonaire aigu) avec mouvement paradoxal du septum.'
+      },
+      {
+        id: 'la',
+        name: 'Atrium Gauche',
+        latin: 'Atrium sinistrum',
+        category: 'Cavité Cardiaque',
+        explodeDir: [-0.4, 0.35, -0.65],
+        pinOffset: [-0.65, 0.45, -0.75],
+        camPos: [-2.8, 1.1, -3.2],
+        morphology: 'Cavité postérieure cubique recevant les quatre veines pulmonaires (supérieures et inférieures, droites et gauches) et prolongée en avant par l’auricule gauche.',
+        vascularization: 'Branches atriales de l’artère circonflexe.',
+        relations: 'Face postérieure en rapport direct avec l’œsophage thoracique (voie d’abord de l’échocardiographie transœsophagienne) et l’aorte thoracique descendante.',
+        clinical: 'La dilatation de l’atrium gauche (sténose mitrale) peut comprimer l’œsophage (dysphagie) ou le nerf laryngé récurrent gauche (syndrome d’Ortner).'
+      },
+      {
+        id: 'ra',
+        name: 'Atrium Droit',
+        latin: 'Atrium dextrum',
+        category: 'Cavité Cardiaque',
+        explodeDir: [0.65, 0.25, -0.2],
+        pinOffset: [0.95, 0.25, 0.1],
+        camPos: [3.6, 0.6, 2.2],
+        morphology: 'Forme le bord droit du cœur. Reçoit la veine cave supérieure en haut, la veine cave inférieure en bas et le sinus coronaire. Contient le nœud sino-atrial (Keith et Flack) et le nœud atrio-ventriculaire (Aschoff-Tawara).',
+        vascularization: 'Artère coronaire droite (artère du nœud sinusal dans 60 % des cas).',
+        relations: 'Répond à droite à la face médiastinale du poumon droit et au nerf phrénique droit.',
+        clinical: 'Point d’arrivée des cathéters veineux centraux et des sondes de stimulation cardiaque (pacemaker).'
+      },
+      {
+        id: 'aorta',
+        name: 'Aorte Ascendante & Crosse',
+        latin: 'Aorta ascendens et Arcus aortae',
+        category: 'Gros Vaisseau Artériel',
+        explodeDir: [-0.15, 0.85, -0.1],
+        pinOffset: [-0.25, 1.55, 0.15],
+        camPos: [-1.8, 2.4, 3.6],
+        morphology: 'Naît de l’orifice aortique du ventricule gauche (sinus de Valsalva), monte obliquement en haut et à droite puis décrit une crosse concave en bas au-dessus du pédicule pulmonaire gauche, donnant le TABC, la carotide commune gauche et la subclavière gauche.',
+        vascularization: 'Vasa vasorum issus des branches proximales.',
+        relations: 'Contourne la bronche principale gauche ; le nerf laryngé récurrent gauche passe sous la crosse en arrière du ligament artériel.',
+        clinical: 'Dissection aortique de type A (urgence chirurgicale absolue) et anévrismes de la crosse.'
+      },
+      {
+        id: 'pulm',
+        name: 'Tronc Pulmonaire',
+        latin: 'Truncus pulmonalis',
+        category: 'Gros Vaisseau Artériel',
+        explodeDir: [0.15, 0.75, 0.45],
+        pinOffset: [0.25, 1.15, 0.65],
+        camPos: [1.5, 2.0, 3.8],
+        morphology: 'Naît de l’infundibulum du ventricule droit, se dirige en haut, en arrière et à gauche en croisant la face antérieure de l’aorte ascendante, puis se bifurque sous la crosse aortique en artères pulmonaires droite et gauche.',
+        vascularization: 'Vasa vasorum coronariens et bronchiques.',
+        relations: 'Situé en avant et à gauche de l’aorte ascendante dans le sinus transverse du péricarde (sinus de Theile).',
+        clinical: 'Siège des embolies pulmonaires « en selle » bloquant la bifurcation.'
+      },
+      {
+        id: 'svc',
+        name: 'Veine Cave Supérieure',
+        latin: 'Vena cava superior',
+        category: 'Gros Vaisseau Veineux',
+        explodeDir: [0.65, 0.85, -0.25],
+        pinOffset: [0.85, 1.35, -0.1],
+        camPos: [3.2, 2.1, 2.6],
+        morphology: 'Tronc veineux avalvulaire formé par la réunion des deux troncs veineux brachiocéphaliques droit et gauche derrière le 1er cartilage costal droit. S’abouche au toit de l’atrium droit.',
+        vascularization: 'Rameaux médiastinaux des artères thoraciques internes.',
+        relations: 'En arrière du thymus/sternum, à droite de l’aorte ascendante, en avant du pédicule pulmonaire droit. Reçoit la crosse de la veine azygos sur sa face postérieure.',
+        clinical: 'Compression tumorale (cancer bronchique apical droit ou lymphome) provoquant un syndrome cave supérieur (œdème en pèlerine, turgescence jugulaire).'
+      },
+      {
+        id: 'ivc',
+        name: 'Veine Cave Inférieure',
+        latin: 'Vena cava inferior',
+        category: 'Gros Vaisseau Veineux',
+        explodeDir: [0.6, -0.8, -0.35],
+        pinOffset: [0.75, -1.05, -0.25],
+        camPos: [3.1, -1.5, 2.5],
+        morphology: 'Court segment intrathoracique (2–3 cm) traversant le foramen de la veine cave dans le centre tendineux du diaphragme (en T8) pour s’aboucher à la partie postéro-inférieure de l’atrium droit (valvule d’Eustachi).',
+        vascularization: 'Rameaux phréniques supérieurs.',
+        relations: 'Accompagnée du nerf phrénique droit dans le ligament phrénico-péricardique droit.',
+        clinical: 'Le diamètre et la collapsibilité inspiratoire de la VCI en échographie permettent d’estimer la pression veineuse centrale (volémie).'
+      },
+      {
+        id: 'lad',
+        name: 'Artère Interventriculaire Antérieure (IVA)',
+        latin: 'Ramus interventricularis anterior',
+        category: 'Vascularisation Coronarienne',
+        explodeDir: [0.05, -0.15, 0.85],
+        pinOffset: [0.05, -0.15, 0.98],
+        camPos: [0.4, 0.2, 3.6],
+        morphology: 'Branche terminale principale de l’artère coronaire gauche qui chemine dans le sillon interventriculaire antérieur jusqu’à l’apex, donnant les branches diagonales (paroi antérieure du VG) et septales perforantes.',
+        vascularization: 'Vascularise les 2/3 antérieurs du septum interventriculaire, la face antérieure du VG et le faisceau de His.',
+        relations: 'Chemine dans l’épicarde du sillon interventriculaire antérieur aux côtés de la grande veine du cœur.',
+        clinical: 'Surnommée « l’artère de la mort subite » : son occlusion proximale menace près de 50 % de la masse myocardique ventriculaire gauche.'
+      },
+      {
+        id: 'rca',
+        name: 'Artère Coronaire Droite (ACD)',
+        latin: 'Arteria coronaria dextra',
+        category: 'Vascularisation Coronarienne',
+        explodeDir: [0.75, -0.15, 0.45],
+        pinOffset: [0.85, -0.15, 0.52],
+        camPos: [3.3, 0.1, 2.8],
+        morphology: 'Naît du sinus aortique antéro-droit, chemine dans le sillon atrio-ventriculaire droit (sillon coronaire) sous l’auricule droit, contourne le bord droit et donne l’artère interventriculaire postérieure (dominance droite dans 85 % des cas).',
+        vascularization: 'Vascularise l’atrium droit, le ventricule droit, la paroi inférieure du VG et les nœuds sinusal et atrio-ventriculaire.',
+        relations: 'Accompagnée de la petite veine du cœur dans le sillon coronaire droit.',
+        clinical: 'L’infarctus inférieur par occlusion de l’ACD se complique fréquemment de bradycardie sinusale ou de bloc atrio-ventriculaire (BAV).'
+      }
+    ];
+
+    function createMyocardiumNormalMap() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = 'rgb(128,128,255)';
+      ctx.fillRect(0, 0, 512, 512);
+
+      for (let y = 0; y < 512; y += 2) {
+        for (let x = 0; x < 512; x += 2) {
+          const wave = Math.sin(y * 0.14 + Math.sin(x * 0.03) * 2.5);
+          const grain = (Math.random() - 0.5) * 24;
+          const nx = Math.max(0, Math.min(255, 128 + wave * 28 + grain));
+          const ny = Math.max(0, Math.min(255, 128 + Math.cos(y * 0.14) * 32 + grain));
+          ctx.fillStyle = `rgb(${nx | 0},${ny | 0},245)`;
+          ctx.fillRect(x, y, 2, 2);
+        }
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 3);
+      return tex;
+    }
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0.6, 0.5, 4.4);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 2.0;
+    controls.maxDistance = 8.5;
+
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, 0.75);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xfff1f2, 2.3);
+    keyLight.position.set(3.5, 4.5, 4.5);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.5);
+    rimLight.position.set(-4.0, 2.0, -3.5);
+    scene.add(rimLight);
+
+    const underLight = new THREE.PointLight(0xf43f5e, 1.4, 10);
+    underLight.position.set(0, -3.0, 2.0);
+    scene.add(underLight);
+
+    const normalMap = createMyocardiumNormalMap();
+
+    function makeTissueMaterial(hexColor, roughness = 0.34, clearcoat = 0.65) {
+      return new THREE.MeshPhysicalMaterial({
+        color: hexColor,
+        roughness,
+        metalness: 0.03,
+        clearcoat,
+        clearcoatRoughness: 0.22,
+        normalMap,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        sheen: 0.35,
+        sheenRoughness: 0.5,
+        sheenColor: new THREE.Color(0xffccd5)
+      });
+    }
+
+    const heartGroup = new THREE.Group();
+    scene.add(heartGroup);
+
+    const meshesById = {};
+    const basePositions = {};
+    const originalColors = {};
+    const clickableMeshes = [];
+
+    function registerOrgan(id, mesh) {
+      mesh.userData.anatomyId = id;
+      meshesById[id] = mesh;
+      basePositions[id] = mesh.position.clone();
+      originalColors[id] = mesh.material.color.clone();
+      clickableMeshes.push(mesh);
+      heartGroup.add(mesh);
+    }
+
+    // Ventricule Gauche
+    const lvGeo = new THREE.SphereGeometry(0.86, 48, 48);
+    const lvPos = lvGeo.attributes.position;
+    for (let i = 0; i < lvPos.count; i++) {
+      let x = lvPos.getX(i), y = lvPos.getY(i), z = lvPos.getZ(i);
+      const t = (y + 0.86) / 1.72;
+      const taper = 0.42 + 0.68 * Math.pow(t, 0.72);
+      x *= taper * 0.92;
+      z *= taper * 0.95;
+      y *= 1.25;
+      x -= (1 - t) * 0.28;
+      z += (1 - t) * 0.18;
+      lvPos.setXYZ(i, x, y, z);
+    }
+    lvGeo.computeVertexNormals();
+    const lvMesh = new THREE.Mesh(lvGeo, makeTissueMaterial(0x9f1239, 0.32, 0.72));
+    lvMesh.position.set(-0.32, -0.32, 0.06);
+    lvMesh.rotation.z = 0.24;
+    registerOrgan('lv', lvMesh);
+
+    // Ventricule Droit
+    const rvGeo = new THREE.SphereGeometry(0.78, 44, 44);
+    const rvPos = rvGeo.attributes.position;
+    for (let i = 0; i < rvPos.count; i++) {
+      let x = rvPos.getX(i), y = rvPos.getY(i), z = rvPos.getZ(i);
+      const t = (y + 0.78) / 1.56;
+      const taper = 0.48 + 0.62 * Math.pow(t, 0.75);
+      x *= taper * 1.05;
+      z *= taper * 0.78;
+      y *= 1.15;
+      rvPos.setXYZ(i, x, y, z);
+    }
+    rvGeo.computeVertexNormals();
+    const rvMesh = new THREE.Mesh(rvGeo, makeTissueMaterial(0xbe123c, 0.34, 0.7));
+    rvMesh.position.set(0.32, -0.26, 0.34);
+    rvMesh.rotation.set(0.12, -0.35, 0.18);
+    registerOrgan('rv', rvMesh);
+
+    // Atrium Gauche + 4 Veines Pulmonaires
+    const laGroup = new THREE.Group();
+    const laBody = new THREE.Mesh(new THREE.SphereGeometry(0.54, 36, 36), makeTissueMaterial(0xb91c1c, 0.35, 0.65));
+    laBody.scale.set(1.12, 0.88, 0.86);
+    laGroup.add(laBody);
+    const pvMat = makeTissueMaterial(0xdc2626, 0.3, 0.75);
+    [[-0.55, 0.22, -0.15, 0.4], [-0.55, -0.16, -0.15, -0.3], [0.52, 0.22, -0.15, -0.4], [0.52, -0.16, -0.15, 0.3]].forEach(([px, py, pz, rz]) => {
+      const pv = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.52, 20), pvMat);
+      pv.position.set(px, py, pz);
+      pv.rotation.z = Math.PI / 2 + rz;
+      laGroup.add(pv);
+    });
+    laGroup.position.set(-0.28, 0.42, -0.46);
+    laGroup.userData.anatomyId = 'la';
+    meshesById['la'] = laGroup;
+    basePositions['la'] = laGroup.position.clone();
+    originalColors['la'] = laBody.material.color.clone();
+    laGroup.traverse(c => { if (c.isMesh) { c.userData.anatomyId = 'la'; clickableMeshes.push(c); } });
+    heartGroup.add(laGroup);
+
+    // Atrium Droit
+    const raGeo = new THREE.SphereGeometry(0.56, 36, 36);
+    raGeo.scale(0.88, 1.12, 0.94);
+    const raMesh = new THREE.Mesh(raGeo, makeTissueMaterial(0x881337, 0.35, 0.68));
+    raMesh.position.set(0.66, 0.28, -0.12);
+    registerOrgan('ra', raMesh);
+
+    // Aorte + Troncs supra-aortiques
+    const aortaGroup = new THREE.Group();
+    const aortaMat = makeTissueMaterial(0xe11d48, 0.28, 0.78);
+    const aortaCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.08, 0.35, 0.08),
+      new THREE.Vector3(0.08, 0.95, 0.14),
+      new THREE.Vector3(-0.05, 1.48, -0.02),
+      new THREE.Vector3(-0.34, 1.46, -0.34),
+      new THREE.Vector3(-0.38, 0.55, -0.58),
+      new THREE.Vector3(-0.34, -0.85, -0.62)
+    ]);
+    const aortaTube = new THREE.Mesh(new THREE.TubeGeometry(aortaCurve, 64, 0.23, 24, false), aortaMat);
+    aortaGroup.add(aortaTube);
+
+    [
+      { x: 0.03, y: 1.68, z: 0.04, r: 0.085, h: 0.48, rz: -0.12 },
+      { x: -0.14, y: 1.72, z: -0.11, r: 0.062, h: 0.52, rz: 0.04 },
+      { x: -0.29, y: 1.66, z: -0.25, r: 0.062, h: 0.5, rz: 0.16 }
+    ].forEach(b => {
+      const branch = new THREE.Mesh(new THREE.CylinderGeometry(b.r * 0.9, b.r, b.h, 20), aortaMat);
+      branch.position.set(b.x, b.y, b.z);
+      branch.rotation.z = b.rz;
+      aortaGroup.add(branch);
+    });
+    aortaGroup.userData.anatomyId = 'aorta';
+    meshesById['aorta'] = aortaGroup;
+    basePositions['aorta'] = aortaGroup.position.clone();
+    originalColors['aorta'] = aortaMat.color.clone();
+    aortaGroup.traverse(c => { if (c.isMesh) { c.userData.anatomyId = 'aorta'; clickableMeshes.push(c); } });
+    heartGroup.add(aortaGroup);
+
+    // Tronc Pulmonaire
+    const pulmGroup = new THREE.Group();
+    const pulmMat = makeTissueMaterial(0x2563eb, 0.31, 0.72);
+    const pulmTrunkCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.24, 0.32, 0.45),
+      new THREE.Vector3(0.08, 0.82, 0.34),
+      new THREE.Vector3(-0.12, 1.06, 0.06)
+    ]);
+    pulmGroup.add(new THREE.Mesh(new THREE.TubeGeometry(pulmTrunkCurve, 36, 0.19, 22, false), pulmMat));
+    const pulmLeft = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.65, 20), pulmMat);
+    pulmLeft.position.set(-0.42, 1.04, -0.06);
+    pulmLeft.rotation.z = Math.PI / 2 - 0.15;
+    pulmGroup.add(pulmLeft);
+    const pulmRight = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.85, 20), pulmMat);
+    pulmRight.position.set(0.32, 1.02, -0.05);
+    pulmRight.rotation.z = -Math.PI / 2 + 0.1;
+    pulmGroup.add(pulmRight);
+    pulmGroup.userData.anatomyId = 'pulm';
+    meshesById['pulm'] = pulmGroup;
+    basePositions['pulm'] = pulmGroup.position.clone();
+    originalColors['pulm'] = pulmMat.color.clone();
+    pulmGroup.traverse(c => { if (c.isMesh) { c.userData.anatomyId = 'pulm'; clickableMeshes.push(c); } });
+    heartGroup.add(pulmGroup);
+
+    // Veine Cave Supérieure
+    const svcMat = makeTissueMaterial(0x1d4ed8, 0.34, 0.68);
+    const svcMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 1.05, 24), svcMat);
+    svcMesh.position.set(0.58, 1.05, -0.14);
+    svcMesh.rotation.z = 0.08;
+    registerOrgan('svc', svcMesh);
+
+    // Veine Cave Inférieure
+    const ivcMat = makeTissueMaterial(0x1e40af, 0.34, 0.68);
+    const ivcMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.22, 0.68, 24), ivcMat);
+    ivcMesh.position.set(0.56, -0.68, -0.26);
+    ivcMesh.rotation.z = -0.06;
+    registerOrgan('ivc', ivcMesh);
+
+    // Artère IVA
+    const ladMat = makeTissueMaterial(0xf43f5e, 0.25, 0.85);
+    const ladCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.18, 0.42, 0.48),
+      new THREE.Vector3(-0.04, 0.12, 0.78),
+      new THREE.Vector3(-0.06, -0.35, 0.84),
+      new THREE.Vector3(-0.26, -0.88, 0.66),
+      new THREE.Vector3(-0.46, -1.24, 0.36)
+    ]);
+    const ladMesh = new THREE.Mesh(new THREE.TubeGeometry(ladCurve, 44, 0.036, 14, false), ladMat);
+    registerOrgan('lad', ladMesh);
+
+    // Artère Coronaire Droite
+    const rcaMat = makeTissueMaterial(0xfb7185, 0.25, 0.85);
+    const rcaCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.16, 0.45, 0.36),
+      new THREE.Vector3(0.58, 0.22, 0.46),
+      new THREE.Vector3(0.84, -0.12, 0.22),
+      new THREE.Vector3(0.72, -0.45, -0.24),
+      new THREE.Vector3(0.22, -0.68, -0.55)
+    ]);
+    const rcaMesh = new THREE.Mesh(new THREE.TubeGeometry(rcaCurve, 44, 0.036, 14, false), rcaMat);
+    registerOrgan('rca', rcaMesh);
+
+    let currentMode = 'explore';
+    let selectedId = 'lv';
+    let targetStructId = null;
+    let showLabels = true;
+    let xrayMode = false;
+    let highlightCoronaries = false;
+    let explodeFactor = 0;
+    let heartRateBpm = 68;
+    let streak = 0;
+    const masteredSet = new Set();
+    let occlusionRevealed = false;
+    let aiCache = {};
+
+    let camTargetPos = new THREE.Vector3(...ANATOMY_DATA[0].camPos);
+    let isCameraAnimating = false;
+
+    const labelsLayer = document.getElementById('labels-layer');
+    const pinElements = {};
+    ANATOMY_DATA.forEach(item => {
+      const el = document.createElement('div');
+      el.className = 'pin-label';
+      el.textContent = item.name;
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleStructureClick(item.id);
+      });
+      labelsLayer.appendChild(el);
+      pinElements[item.id] = el;
+    });
+
+    function selectStructure(id, moveCamera = true) {
+      selectedId = id;
+      const item = ANATOMY_DATA.find(d => d.id === id);
+      if (!item) return;
+
+      document.getElementById('struct-category').textContent = item.category;
+      document.getElementById('struct-name').textContent = (currentMode === 'occlusion' && !occlusionRevealed)
+        ? 'Structure Masquée (Occlusion 3D)'
+        : item.name;
+      document.getElementById('struct-latin').textContent = (currentMode === 'occlusion' && !occlusionRevealed)
+        ? 'Identifiez la structure surlignée en or'
+        : item.latin;
+
+      if (moveCamera) {
+        camTargetPos.set(...item.camPos);
+        isCameraAnimating = true;
+      }
+
+      updateVisualHighlights();
+      renderInspector();
+    }
+
+    function updateVisualHighlights() {
+      ANATOMY_DATA.forEach(item => {
+        const obj = meshesById[item.id];
+        const isHighlighted = (currentMode === 'explore' && item.id === selectedId)
+          || (currentMode === 'occlusion' && item.id === targetStructId);
+        const isCoronary = (item.id === 'lad' || item.id === 'rca');
+
+        obj.traverse(child => {
+          if (!child.isMesh) return;
+          child.material.transparent = xrayMode;
+          child.material.opacity = xrayMode ? (isCoronary ? 0.96 : 0.28) : 1.0;
+
+          if (currentMode === 'occlusion' && item.id === targetStructId) {
+            child.material.emissive.setHex(0xf59e0b);
+            child.material.emissiveIntensity = 0.55;
+          } else if (isHighlighted) {
+            child.material.emissive.setHex(0x0284c7);
+            child.material.emissiveIntensity = 0.38;
+          } else if (highlightCoronaries && isCoronary) {
+            child.material.emissive.setHex(0xf43f5e);
+            child.material.emissiveIntensity = 0.65;
+          } else {
+            child.material.emissive.setHex(0x000000);
+            child.material.emissiveIntensity = 0;
+          }
+        });
+
+        const pin = pinElements[item.id];
+        pin.classList.toggle('active', item.id === selectedId && currentMode === 'explore');
+        pin.classList.toggle('occluded', currentMode === 'occlusion' && item.id === targetStructId && !occlusionRevealed);
+        pin.textContent = (currentMode === 'occlusion' && item.id === targetStructId && !occlusionRevealed)
+          ? '??? Structure Cible'
+          : item.name;
+      });
+    }
+
+    function pickNextTarget() {
+      const pool = ANATOMY_DATA.filter(d => d.id !== targetStructId);
+      const next = pool[Math.floor(Math.random() * pool.length)];
+      targetStructId = next.id;
+      occlusionRevealed = false;
+      selectStructure(targetStructId, currentMode === 'occlusion');
+    }
+
+    function handleStructureClick(id) {
+      if (currentMode === 'explore') {
+        selectStructure(id, true);
+      } else if (currentMode === 'quiz') {
+        const fb = document.getElementById('quiz-feedback');
+        if (id === targetStructId) {
+          streak++;
+          masteredSet.add(id);
+          updateStats();
+          if (fb) {
+            fb.style.color = '#34d399';
+            fb.textContent = `Exact ! Il s'agit bien de : ${ANATOMY_DATA.find(d => d.id === id).name}.`;
+          }
+          setTimeout(pickNextTarget, 1100);
+        } else {
+          streak = 0;
+          updateStats();
+          const wrongName = ANATOMY_DATA.find(d => d.id === id).name;
+          if (fb) {
+            fb.style.color = '#fb7185';
+            fb.textContent = `Non, vous avez cliqué sur : ${wrongName}. Réessayez.`;
+          }
+        }
+      }
+    }
+
+    function updateStats() {
+      document.getElementById('mastered-count').textContent = `${masteredSet.size}/${ANATOMY_DATA.length}`;
+      document.getElementById('streak-count').textContent = streak;
+    }
+
+    function renderInspector() {
+      const body = document.getElementById('inspector-body');
+      const item = ANATOMY_DATA.find(d => d.id === selectedId);
+
+      if (currentMode === 'quiz') {
+        const target = ANATOMY_DATA.find(d => d.id === targetStructId);
+        body.innerHTML = `
+          <div class="quiz-banner">
+            <div class="tag-badge" style="background:rgba(56,189,248,0.2);color:#7dd3fc;">Repérage Spatial 3D</div>
+            <div class="quiz-prompt">Cliquez sur le modèle 3D pour localiser :<br><span style="color:#38bdf8;font-size:16px;">${target.name}</span></div>
+            <p style="font-size:12px;color:#cbd5e1;">Faites pivoter le cœur à 360° ou utilisez la vue éclatée pour atteindre les structures postérieures.</p>
+            <div class="quiz-feedback" id="quiz-feedback"></div>
+          </div>
+          <div class="info-block">
+            <h3>Indice Anatomique</h3>
+            <p>${target.relations}</p>
+          </div>
+        `;
+        return;
+      }
+
+      if (currentMode === 'occlusion') {
+        const target = ANATOMY_DATA.find(d => d.id === targetStructId);
+        body.innerHTML = `
+          <div class="quiz-banner">
+            <div class="tag-badge" style="background:rgba(245,158,11,0.25);color:#fde68a;">Occlusion 3D &amp; Répétition Espacée</div>
+            <div class="quiz-prompt">${occlusionRevealed ? target.name : 'Quelle est la structure surlignée en or ?'}</div>
+            <p style="font-size:12px;color:#cbd5e1;">${occlusionRevealed ? target.morphology : 'Formulez mentalement son nom, sa vascularisation et ses rapports avant de révéler.'}</p>
+            ${!occlusionRevealed
+              ? `<button class="ctrl-btn active" id="btn-reveal" style="width:100%;margin-top:10px;padding:9px;">Révéler la fiche anatomique</button>`
+              : `<div class="sm2-grid">
+                  <button class="sm2-btn sm2-again" data-q="1">À revoir<br>&lt;1 min</button>
+                  <button class="sm2-btn sm2-hard" data-q="2">Difficile<br>12 h</button>
+                  <button class="sm2-btn sm2-good" data-q="3">Correct<br>1 j</button>
+                  <button class="sm2-btn sm2-easy" data-q="4">Facile<br>4 j</button>
+                </div>`
+            }
+          </div>
+          ${occlusionRevealed ? `
+            <div class="info-block"><h3>Vascularisation</h3><p>${target.vascularization}</p></div>
+            <div class="info-block"><h3>Corrélation Clinique</h3><p>${target.clinical}</p></div>
+          ` : ''}
+        `;
+
+        const revealBtn = document.getElementById('btn-reveal');
+        if (revealBtn) {
+          revealBtn.onclick = () => {
+            occlusionRevealed = true;
+            document.getElementById('struct-name').textContent = target.name;
+            document.getElementById('struct-latin').textContent = target.latin;
+            updateVisualHighlights();
+            renderInspector();
+          };
+        }
+        body.querySelectorAll('.sm2-btn').forEach(btn => {
+          btn.onclick = () => {
+            const q = Number(btn.dataset.q);
+            if (q >= 3) { masteredSet.add(target.id); streak++; } else { streak = 0; }
+            updateStats();
+            pickNextTarget();
+          };
+        });
+        return;
+      }
+
+      body.innerHTML = `
+        <div class="structure-list">
+          ${ANATOMY_DATA.map(d => `<button class="struct-chip ${d.id === item.id ? 'active' : ''}" data-id="${d.id}">${d.name}</button>`).join('')}
+        </div>
+        <div class="info-block"><h3>Morphologie &amp; Structure</h3><p>${item.morphology}</p></div>
+        <div class="info-block"><h3>Vascularisation</h3><p>${item.vascularization}</p></div>
+        <div class="info-block"><h3>Rapports Anatomiques</h3><p>${item.relations}</p></div>
+        <div class="info-block"><h3>Corrélations Cliniques (DFGSM2)</h3><p>${item.clinical}</p></div>
+        <div class="ai-box">
+          <div class="ai-header">
+            <span>Tuteur IA Anatomie (Gemini)</span>
+            <button class="ctrl-btn" id="btn-ai-case" style="padding:3px 8px;font-size:10.5px;">Cas Clinique Flash</button>
+          </div>
+          <div class="ai-input-row">
+            <input class="ai-input" id="ai-question" placeholder="Ex : Rapports chirurgicaux ou trajet nerveux..." />
+            <button class="ai-send" id="btn-ai-ask">Demander</button>
+          </div>
+          <div class="ai-response" id="ai-response">${aiCache[item.id] || 'Posez une question ciblée sur cette structure ou générez un cas clinique type externat.'}</div>
+        </div>
+      `;
+
+      body.querySelectorAll('.struct-chip').forEach(chip => {
+        chip.onclick = () => selectStructure(chip.dataset.id, true);
+      });
+
+      document.getElementById('btn-ai-case').onclick = () => askTutorIA(item, `Génère une vignette clinique courte de niveau DFGSM2 centrée sur : ${item.name} (${item.latin}), avec 1 question diagnostique et sa correction concise.`);
+      document.getElementById('btn-ai-ask').onclick = () => {
+        const q = document.getElementById('ai-question').value.trim();
+        if (q) askTutorIA(item, q);
+      };
+    }
+
+    async function askTutorIA(item, question) {
+      const respEl = document.getElementById('ai-response');
+      respEl.textContent = 'Analyse anatomique en cours...';
+
+      if (!WORKER_AI_URL) {
+        setTimeout(() => {
+          const fallback = `[Cas Clinique — ${item.name}]\nUn patient de 58 ans présente une douleur thoracique rétrosternale constrictive irradiant dans le bras gauche.\n\n• Point clé : ${item.clinical}\n• Rapports à vérifier : ${item.relations}\n\n(Branchez WORKER_AI_URL pour les réponses dynamiques Gemini.)`;
+          aiCache[item.id] = fallback;
+          if (document.getElementById('ai-response')) document.getElementById('ai-response').textContent = fallback;
+        }, 400);
+        return;
+      }
+
+      try {
+        const res = await fetch(WORKER_AI_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system: 'Tu es un professeur d’anatomie médicale en faculté de médecine française (niveau DFGSM2). Réponds de manière structurée, précise et concise en nomenclature internationale francisée.',
+            prompt: `Structure sélectionnée : ${item.name} (${item.latin}). Question : ${question}`
+          })
+        });
+        const data = await res.json();
+        const text = data.text || data.response || 'Réponse indisponible.';
+        aiCache[item.id] = text;
+        if (document.getElementById('ai-response')) document.getElementById('ai-response').textContent = text;
+      } catch (err) {
+        if (document.getElementById('ai-response')) document.getElementById('ai-response').textContent = 'Erreur de connexion au Worker IA.';
+      }
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+      isCameraAnimating = false;
+    });
+
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (dist > 6) return;
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(clickableMeshes, false);
+      if (hits.length > 0 && hits[0].object.userData.anatomyId) {
+        handleStructureClick(hits[0].object.userData.anatomyId);
+      }
+    });
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentMode = btn.dataset.mode;
+        if (currentMode === 'quiz' || currentMode === 'occlusion') {
+          pickNextTarget();
+        } else {
+          selectStructure(selectedId, false);
+        }
+      };
+    });
+
+    document.getElementById('explode-slider').oninput = (e) => {
+      explodeFactor = parseFloat(e.target.value);
+    };
+
+    document.getElementById('bpm-slider').oninput = (e) => {
+      heartRateBpm = parseInt(e.target.value, 10);
+    };
+
+    document.getElementById('btn-labels').onclick = (e) => {
+      showLabels = !showLabels;
+      e.target.classList.toggle('active', showLabels);
+      labelsLayer.style.display = showLabels ? 'block' : 'none';
+    };
+
+    document.getElementById('btn-xray').onclick = (e) => {
+      xrayMode = !xrayMode;
+      e.target.classList.toggle('active', xrayMode);
+      updateVisualHighlights();
+    };
+
+    document.getElementById('btn-coronaries').onclick = (e) => {
+      highlightCoronaries = !highlightCoronaries;
+      e.target.classList.toggle('active', highlightCoronaries);
+      updateVisualHighlights();
+    };
+
+    document.getElementById('btn-reset').onclick = () => {
+      camTargetPos.set(0.6, 0.5, 4.4);
+      isCameraAnimating = true;
+    };
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const clock = new THREE.Clock();
+    const tempVec = new THREE.Vector3();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      if (heartRateBpm > 0) {
+        const freq = heartRateBpm / 60;
+        const phase = (t * freq) % 1;
+        const systole = Math.exp(-Math.pow((phase - 0.18) / 0.07, 2)) * 0.045
+                      + Math.exp(-Math.pow((phase - 0.34) / 0.06, 2)) * 0.022;
+        heartGroup.scale.set(1 + systole, 1 - systole * 0.45, 1 + systole);
+      } else {
+        heartGroup.scale.set(1, 1, 1);
+      }
+
+      ANATOMY_DATA.forEach(item => {
+        const obj = meshesById[item.id];
+        const base = basePositions[item.id];
+        obj.position.set(
+          base.x + item.explodeDir[0] * explodeFactor * 1.15,
+          base.y + item.explodeDir[1] * explodeFactor * 1.15,
+          base.z + item.explodeDir[2] * explodeFactor * 1.15
+        );
+      });
+
+      if (isCameraAnimating) {
+        camera.position.lerp(camTargetPos, 0.07);
+        if (camera.position.distanceTo(camTargetPos) < 0.03) isCameraAnimating = false;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+
+      if (showLabels && currentMode !== 'quiz') {
+        ANATOMY_DATA.forEach(item => {
+          const obj = meshesById[item.id];
+          tempVec.set(
+            obj.position.x + item.pinOffset[0],
+            obj.position.y + item.pinOffset[1],
+            obj.position.z + item.pinOffset[2]
+          );
+          tempVec.project(camera);
+
+          const pin = pinElements[item.id];
+          if (tempVec.z > 1) {
+            pin.style.opacity = '0';
+          } else {
+            const x = (tempVec.x * 0.5 + 0.5) * window.innerWidth;
+            const y = (-tempVec.y * 0.5 + 0.5) * window.innerHeight;
+            pin.style.left = `${x}px`;
+            pin.style.top = `${y}px`;
+            pin.style.opacity = '1';
+          }
+        });
+      } else {
+        Object.values(pinElements).forEach(pin => { pin.style.opacity = '0'; });
+      }
+    }
+
+    selectStructure('lv', false);
+    animate();
+  </script>
+</body>
+</html>
